@@ -23,7 +23,7 @@ PLC restart (safe state), and the PLC_RESTART alarm tells you it restarted.
 | [1](#module-1--asset-inventory) | Asset inventory | 45 min |
 | [2](#module-2--zones-and-conduits) | Zones and conduits | 1 h |
 | [3](#module-3--know-your-normal) | Know your normal: protocols and baseline | 1 h |
-| [4](#module-4--detect-and-investigate) | Detect and investigate (scenarios) | 2 h |
+| [4](#module-4--detect-and-investigate) | Detect and investigate (scenarios, incl. initial access) | 2.5 h |
 | [5](#module-5--write-detection-rules) | Write detection rules | 1.5 h |
 | [6](#module-6--triage-and-tuning) | Triage and tuning | 45 min |
 | [7](#module-7--harden-the-plant) | Harden the plant | 2-3 h |
@@ -308,6 +308,79 @@ ran in the same PLC, on the same network, as the control logic?
   defeat both. That is why safety standards (IEC 61511) require independence,
   and why real attacks on safety controllers, such as TRITON in 2017, are taken
   so seriously.
+</details>
+
+### 4.6 Initial access and pivot (how the attacker gets in)
+
+The other scenarios drop an attacker straight into the network. Real
+intrusions rarely start that way: they begin on an IT or engineering
+workstation and *pivot* inward. This scenario models that whole chain so you
+can detect it.
+
+The story: an engineer on the workstation (EWS) hits a **ClickFix**-style page
+— a fake "verify you are human" / error box that tells them to paste and run a
+command. That command is the foothold. The workstation then beacons to an
+attacker host (10.10.2.67) and the operator runs a short playbook that pivots
+toward the PLC — over the EWS's *own, authorised* Modbus path. That last point
+is the hard part: the firewall and the IP allowlist can't help, because the
+EWS is allowed to talk to the PLC. Detection has to come from behaviour. (This
+is the pattern behind real ICS intrusions such as TRITON.)
+
+> This is a **simulation for detection practice**. The "click" is a described
+> step, not a real lure; the implant and C2 are deliberately simple, plain-text
+> and lab-only (`apps/workstation/lab-foothold`, `apps/otlab/scenarios/c2.py`).
+> The one write re-writes a setpoint with its current value, so the process is
+> untouched — the point is that the write is detected anyway.
+
+Run it, watch the attacker's side, and investigate from the defender's side:
+
+```bash
+./labctl.sh scenario foothold          # compromise the EWS and run the playbook
+docker logs -f otlab-attacker-c2       # the attacker's view (recon -> pivot)
+./labctl.sh scenario stop              # clean up when done
+```
+
+![SOC baseline during the foothold scenario](img/soc-foothold.png)
+
+**Questions**
+- The first sign is on the **Baseline** and **Assets** tabs, not in a red alert. What are the two brand-new communications, and which one is the "beacon"?
+- The attacker tried to reach the remote I/O module directly from the EWS. What stopped it, and what still recorded the attempt?
+- Reading and writing the PLC from the EWS did *not* trigger the "unauthorised host" alert 9000001. Why? So what actually catches it?
+- Which single alert here is priority 1, and why that one and not the PLC writes?
+- The firewall and the IP allowlist barely helped. Which controls would? (Think both OT-network and workstation.)
+
+<details><summary>Check your answers</summary>
+
+- Two new communications appear: **EWS → 10.10.2.67 tcp/4444** (the beacon to
+  the attacker's C2 — an EWS should *never* open an outbound session like this)
+  and **EWS → PLC tcp/502** (the pivot). 10.10.2.67 also shows up as an
+  **UNKNOWN device** in L2. The beacon is the earliest and cleanest signal.
+- The firewall **dropped** EWS → 10.10.1.20:502 (no conduit allows the EWS to
+  reach the I/O module — only the PLC may): see `./labctl.sh fw-log` and the
+  Firewall tab. The IDS still saw the attempt on the L2 bridge and raised
+  **9000010** (priority 1). Blocked *and* detected.
+- The EWS is in `MODBUS_CLIENTS` (it is allowed to talk Modbus to the PLC), so
+  9000001 stays quiet. What catches it is **behaviour**: Baseline deviations
+  ("new communication", "new Modbus function" for FC1/FC3/FC6/FC43), the
+  Modbus matrix showing the EWS as a new client, the device-ID read
+  (**9000012**), and the engineering write (**9000003**). On a real site you'd
+  also lean on change management: was any EWS work approved for this time?
+- **9000010** (connection to the remote I/O from a non-PLC host) is priority 1:
+  nothing except the PLC should ever talk to the I/O module, so it is
+  unambiguous. The PLC writes from the EWS are only priority 3, because the EWS
+  *can* legitimately write during approved engineering — the alert says "check
+  for an approved change", not "block".
+- OT-network: segment so the workstation can't reach the PLC except during
+  approved windows (time-box conduit C3), and `PLC_WRITE_ALLOWLIST=10.10.2.10`
+  so only the HMI can write (then the EWS write is rejected and logged — try
+  module 7.2 and re-run this scenario). Workstation: application allowlisting /
+  execution control is what actually defeats ClickFix at step 1, before any
+  network traffic — the gap you can see here (nothing fires until the beacon).
+
+**Detection-engineering follow-up (module 5).** Write a local rule for the
+beacon itself: the EWS should never initiate a connection to anything but the
+PLC. Sketch: alert on a TCP SYN from `$EWS` to any host that is not the PLC.
+Test it by running this scenario again.
 </details>
 
 ---

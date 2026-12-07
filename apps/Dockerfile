@@ -25,7 +25,7 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/*
 RUN pip install --no-cache-dir pymodbus==3.16.3
 COPY apps/workstation/ /usr/local/bin/
-RUN chmod 755 /usr/local/bin/plc-tags /usr/local/bin/lab-change-scenario \
+RUN chmod 755 /usr/local/bin/plc-tags /usr/local/bin/lab-change-scenario /usr/local/bin/lab-foothold \
  && printf '%s\n' 'PS1="\[\e[1;33m\]\h\[\e[0m\]:\w# "' 'cat /etc/motd' >> /root/.bashrc
 COPY apps/workstation/motd /etc/motd
 CMD ["workstation"]

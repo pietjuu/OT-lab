@@ -61,6 +61,7 @@ arranged in Purdue-model zones with a zone firewall between them.
 | `otlab-soc` | mgmt | 10.10.9.x | | SOC dashboard (published on :8082) |
 | `otlab-contractor-laptop` | L2 | 10.10.2.66 | 02:42:0a:0a:02:42 | Scenario only: an unapproved laptop |
 | `otlab-rogue-device` | L1 | 10.10.1.66 | 02:42:0a:0a:01:42 | Scenario only: an unknown device on the control network |
+| `otlab-attacker-c2` | L2 | 10.10.2.67 | 02:42:0a:0a:02:43 | Scenario only: a simulated attacker C2 the compromised EWS beacons to (module 4.6) |
 
 MAC addresses are fixed (`02:42:` followed by the four bytes of the IPv4
 address in hex), so the asset inventory can check IP-to-MAC bindings the way

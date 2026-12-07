@@ -231,6 +231,20 @@ services:
     networks:
       l1_control: { ipv4_address: 10.10.1.66, mac_address: "02:42:0a:0a:01:42" }
 
+  # Simulated attacker C2 for the initial-access exercise (docs/EXERCISES.md 4.6).
+  # The engineering workstation beacons to it after a (simulated) ClickFix click.
+  attacker-c2:
+    <<: *app
+    profiles: ["scenarios"]
+    container_name: otlab-attacker-c2
+    hostname: attacker-c2
+    command: ["scenarios.c2"]
+    restart: "no"
+    environment:
+      LAB_GATEWAY: 10.10.2.254
+    networks:
+      l2_supervisory: { ipv4_address: 10.10.2.67, mac_address: "02:42:0a:0a:02:43" }
+
   # ---------------------------------------------------------------- optional OpenPLC
   # Replaces the soft PLC with a real IEC 61131-3 runtime (see openplc/README.md).
   # Set COMPOSE_PROFILES=openplc,monitoring in .env. First build takes ~20-30 min on a Pi.

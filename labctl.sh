@@ -87,6 +87,7 @@ ${C_BLD}OT-Lab control${C_OFF}   usage: ./labctl.sh <command> [args]
    scenario rogue          an unknown device is plugged into the Level 1 switch
    scenario change         a hidden engineering change is made from the EWS
    scenario reveal         show what the hidden change was
+   scenario foothold       simulate ClickFix initial access: the EWS is compromised and pivots to the PLC
    scenario stop           remove the scenario devices
 EOF
 }
@@ -243,8 +244,26 @@ case "$cmd" in
                   info "an unknown device is now on the Level 1 switch. Find it." ;;
       change)     need otlab-ews; docker exec otlab-ews lab-change-scenario ;;
       reveal)     need otlab-ews; docker exec otlab-ews lab-change-scenario --reveal ;;
-      stop)       compose --profile scenarios rm -sf contractor-laptop rogue-device ;;
-      *) die "usage: ./labctl.sh scenario <contractor|rogue|change|reveal|stop>" ;;
+      foothold)   need otlab-ews
+                  compose --profile scenarios up -d attacker-c2
+                  cat <<'EOF'
+
+  Simulating initial access (ClickFix-style) - TEACHING SIMULATION:
+    1. An engineer on the workstation (EWS) opened a fake "verify you are
+       human" page and was told to paste and run a command.
+    2. That command is represented here by launching 'lab-foothold' on the EWS.
+    3. The workstation now beacons to the attacker host 10.10.2.67 and an
+       operator runs a short playbook, pivoting toward the PLC.
+
+  Investigate with:
+    ./labctl.sh logs ids        the SOC dashboard (Assets / Alerts / Communications / Modbus / Baseline)
+    docker logs -f otlab-attacker-c2    (watch the attacker's side of the session)
+EOF
+                  docker exec -d otlab-ews lab-foothold 10.10.2.67 4444
+                  info "foothold launched on the EWS; it is calling back to 10.10.2.67." ;;
+      stop)       running otlab-ews && docker exec otlab-ews pkill -f lab-foothold >/dev/null 2>&1 || true
+                  compose --profile scenarios rm -sf contractor-laptop rogue-device attacker-c2 ;;
+      *) die "usage: ./labctl.sh scenario <contractor|rogue|change|reveal|foothold|stop>" ;;
     esac ;;
   *) usage; exit 1 ;;
 esac

@@ -24,7 +24,9 @@ Linux machine with Docker.
 - Passive asset inventory and baselining: "what is normal on this network?"
 - Detection engineering for OT with Suricata, including tuning false positives
 - Investigating realistic scenarios: an unapproved laptop, an unknown device in
-  the control network, an undocumented engineering change
+  the control network, an undocumented engineering change, and a full
+  initial-access chain (ClickFix-style compromise of a workstation that then
+  pivots to the PLC)
 - Hardening a deliberately weak plant, and checking that it still runs afterwards
 - Layers of protection: alarms, interlocks, a watchdog and a safety trip that
   no network command can override
@@ -116,7 +118,7 @@ These defaults are weak on purpose: changing them is part of the exercises.
 | `ids-test` / `ids-reload` | check / load your rules in `ids/rules/local.rules` |
 | `fw-status` / `fw-log [-f]` / `fw-reload` | firewall counters / drop log / apply `firewall/policy.sh` |
 | `capture <l1\|l2\|l3\|l4\|mgmt> [s]` | record a zone to `captures/*.pcap` for Wireshark |
-| `scenario contractor\|rogue\|change\|reveal\|stop` | the investigation scenarios |
+| `scenario contractor\|rogue\|change\|reveal\|foothold\|stop` | the investigation scenarios (`foothold` = ClickFix initial access + pivot) |
 | `doctor` | check the Pi and the lab for common problems |
 | `build` / `update` | rebuild after code changes / `git pull` + rebuild + restart |
 | `reset` | stop and delete all lab data (historian, baseline, certificates) |
