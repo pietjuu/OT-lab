@@ -1,0 +1,12 @@
+#!/bin/bash
+# Show the zone firewall rules with packet/byte counters and the latest drops.
+source /usr/local/lib/otlab-fw.sh >/dev/null 2>&1
+echo "== FORWARD chain (inter-zone traffic) =="
+iptables -L FORWARD -v -n --line-numbers
+echo
+echo "== Last 10 denied packets (/var/log/fw/firewall.json) =="
+if [ -s /var/log/fw/firewall.json ]; then
+  tail -n 10 /var/log/fw/firewall.json
+else
+  echo "(none yet)"
+fi

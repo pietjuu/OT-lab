@@ -1,0 +1,81 @@
+# =============================================================================
+# OT-Lab detection rules (Suricata 7)
+# -----------------------------------------------------------------------------
+# These rules encode the plant's "known good" communication patterns:
+#   * only the HMI, the EWS and the OPC UA gateway talk Modbus to the PLC
+#   * only the HMI and the EWS write to the PLC
+#   * only the PLC talks to the remote I/O module
+#   * Level 3/4 never reach Level 1/2 directly
+# Anything else is worth an alert. In OT this allowlist approach works well
+# because the traffic is so predictable.
+#
+# metadata: mitre_ics = MITRE ATT&CK for ICS technique the rule helps detect.
+#
+# Modbus addresses: Suricata 7 compares "modbus: ... address" with the 1-based
+# register NUMBER (= the 0-based address on the wire + 1). So PLC status coils
+# 8-15 on the wire are numbers 9-16 ("address >8"), and setpoint register 1025
+# on the wire (PumpStop) is "address 1026". Always test a new rule.
+# Add your own rules to local.rules, then reload: ./labctl.sh ids-reload
+# =============================================================================
+
+# ---- Level 1: PLC -----------------------------------------------------------
+alert tcp !$MODBUS_CLIENTS any -> $PLC 502 (msg:"OT-LAB Modbus connection to PLC from unauthorized host"; flow:to_server; flags:S,12; threshold:type limit, track by_src, count 1, seconds 60; classtype:policy-violation; priority:1; metadata:mitre_ics T0886, zone L1; sid:9000001; rev:2;)
+
+alert modbus !$MODBUS_WRITERS any -> $PLC any (msg:"OT-LAB Modbus WRITE to PLC from host not authorized to write"; flow:to_server,established; modbus: access write; classtype:policy-violation; priority:1; metadata:mitre_ics T0855, zone L1; sid:9000002; rev:1;)
+
+alert modbus $EWS any -> $PLC any (msg:"OT-LAB Engineering write to PLC from EWS - check for an approved change"; flow:to_server,established; modbus: access write; threshold:type limit, track by_src, count 1, seconds 60; classtype:protocol-command-decode; priority:3; metadata:mitre_ics T0836, zone L1; sid:9000003; rev:1;)
+
+alert modbus any any -> $PLC any (msg:"OT-LAB Modbus write to PLC-owned status coils (8-15)"; flow:to_server,established; modbus: access write coils, address >8; classtype:policy-violation; priority:2; metadata:mitre_ics T0855, zone L1; sid:9000004; rev:2;)
+
+alert modbus any any -> $PLC any (msg:"OT-LAB Modbus write to PLC process-value registers (0-1023)"; flow:to_server,established; modbus: access write holding, address <1025; classtype:policy-violation; priority:2; metadata:mitre_ics T0836, zone L1; sid:9000005; rev:2;)
+
+alert tcp $PLC 502 -> any any (msg:"OT-LAB PLC answered with a Modbus exception (request rejected)"; flow:from_server,established; dsize:9; byte_test:1,&,0x80,7; threshold:type limit, track by_dst, count 1, seconds 30; classtype:protocol-command-decode; priority:3; metadata:zone L1; sid:9000006; rev:1;)
+
+alert tcp !$EWS any -> $PLC !502 (msg:"OT-LAB Connection attempt to PLC on a non-Modbus port"; flow:to_server; flags:S,12; threshold:type limit, track by_src, count 1, seconds 60; classtype:attempted-recon; priority:2; metadata:mitre_ics T0846, zone L1; sid:9000007; rev:2;)
+
+alert tcp $EWS any -> $PLC ![502,8080] (msg:"OT-LAB EWS connection to PLC on an unexpected port"; flow:to_server; flags:S,12; threshold:type limit, track by_src, count 1, seconds 60; classtype:attempted-recon; priority:2; metadata:mitre_ics T0846, zone L1; sid:9000015; rev:1;)
+
+# OpenPLC profile: the PLC's engineering web UI, through the EWS jump host (conduit C3c)
+alert tcp $EWS any -> $PLC 8080 (msg:"OT-LAB Engineering web session to the PLC from EWS - check for an approved change"; flow:to_server; flags:S,12; threshold:type limit, track by_src, count 1, seconds 600; classtype:protocol-command-decode; priority:3; metadata:zone L1; sid:9000016; rev:1;)
+
+alert tcp $PLC any -> !$FIELD_IO any (msg:"OT-LAB PLC opened a connection to an unexpected destination"; flow:to_server; flags:S,12; threshold:type limit, track by_src, count 1, seconds 60; classtype:policy-violation; priority:2; metadata:zone L1; sid:9000008; rev:2;)
+
+alert modbus any any -> $PLC any (msg:"OT-LAB High Modbus request rate to PLC (flood or misconfigured poller)"; flow:to_server,established; modbus: function public; threshold:type both, track by_src, count 300, seconds 10; classtype:attempted-dos; priority:2; metadata:mitre_ics T0814, zone L1; sid:9000009; rev:1;)
+
+# ---- Level 1: remote I/O module ------------------------------------------------
+alert tcp !$PLC any -> $FIELD_IO 502 (msg:"OT-LAB Connection to remote I/O from a host other than the PLC"; flow:to_server; flags:S,12; threshold:type limit, track by_src, count 1, seconds 60; classtype:policy-violation; priority:1; metadata:mitre_ics T0886, zone L1; sid:9000010; rev:2;)
+
+alert modbus !$PLC any -> $FIELD_IO any (msg:"OT-LAB Write to remote I/O outputs from a host other than the PLC"; flow:to_server,established; modbus: access write; classtype:policy-violation; priority:1; metadata:mitre_ics T0855, zone L1; sid:9000011; rev:1;)
+
+# ---- Modbus reconnaissance-type functions (any device) -------------------------
+alert modbus any any -> any any (msg:"OT-LAB Modbus Read Device Identification (asset discovery)"; flow:to_server,established; modbus: function 43; threshold:type limit, track by_src, count 1, seconds 60; classtype:attempted-recon; priority:3; metadata:mitre_ics T0888; sid:9000012; rev:1;)
+
+alert modbus any any -> any any (msg:"OT-LAB Modbus Diagnostics function (FC 8)"; flow:to_server,established; modbus: function 8; classtype:attempted-recon; priority:2; metadata:mitre_ics T0888; sid:9000013; rev:1;)
+
+alert modbus any any -> any any (msg:"OT-LAB Modbus function code outside the public range"; flow:to_server,established; modbus: function !public; classtype:protocol-command-decode; priority:2; sid:9000014; rev:1;)
+
+# ---- Zone boundaries (Purdue model) -----------------------------------------------
+alert ip $ENTERPRISE_NET any -> [$CONTROL_NET,$SUPERVISORY_NET] any (msg:"OT-LAB Enterprise (L4) host tried to reach the control/supervisory zones"; threshold:type limit, track by_src, count 1, seconds 60; classtype:policy-violation; priority:1; metadata:mitre_ics T0886, zone L4; sid:9000020; rev:1;)
+
+alert ip $OPERATIONS_NET any -> $CONTROL_NET any (msg:"OT-LAB Operations (L3) host tried to reach Level 1 directly"; threshold:type limit, track by_src, count 1, seconds 60; classtype:policy-violation; priority:1; metadata:mitre_ics T0886, zone L3; sid:9000021; rev:1;)
+
+alert icmp any any -> $CONTROL_NET any (msg:"OT-LAB Repeated ICMP echo requests into the control zone"; itype:8; threshold:type both, track by_src, count 5, seconds 10; classtype:attempted-recon; priority:3; metadata:mitre_ics T0846, zone L1; sid:9000022; rev:1;)
+
+# ---- OPC UA (Level 2 -> 3) -----------------------------------------------------------
+alert tcp !$HISTORIAN any -> $OPCUA_GW 4840 (msg:"OT-LAB OPC UA connection from an unexpected client"; flow:to_server; flags:S,12; threshold:type limit, track by_src, count 1, seconds 60; classtype:policy-violation; priority:2; metadata:mitre_ics T0886, zone L2; sid:9000030; rev:2;)
+
+alert tcp any any -> $OPCUA_GW 4840 (msg:"OT-LAB OPC UA secure channel opened WITHOUT security (SecurityPolicy None)"; flow:to_server,established; content:"OPN"; depth:3; content:"SecurityPolicy#None"; distance:0; classtype:policy-violation; priority:3; metadata:zone L2; sid:9000031; rev:1;)
+
+# ---- [inventory] telemetry (not alerts) -------------------------------------------------
+# Suricata 7 logs a flow only when it ENDS, and has no OPC UA parser, so a
+# long-lived OPC UA session would stay invisible. These low-priority rules fire
+# at most once per 2 minutes per host pair; the SOC dashboard uses them to keep
+# its communication matrix current and does not show them as alerts.
+alert tcp any any -> any !502 (msg:"OT-LAB [inventory] active TCP session"; flow:established,to_server; threshold:type limit, track by_both, count 1, seconds 120; classtype:not-suspicious; priority:4; sid:9000090; rev:1;)
+
+alert udp any any -> any any (msg:"OT-LAB [inventory] UDP conversation"; threshold:type limit, track by_both, count 1, seconds 120; classtype:not-suspicious; priority:4; sid:9000091; rev:1;)
+
+# ---- HMI (web) -------------------------------------------------------------------------
+alert http any any -> $HMI any (msg:"OT-LAB HMI login over clear-text HTTP (password visible on the wire)"; flow:to_server,established; http.method; content:"POST"; http.uri; content:"/login"; endswith; classtype:policy-violation; priority:3; metadata:zone L2; sid:9000040; rev:1;)
+
+alert http $HMI any -> any any (msg:"OT-LAB Repeated failed HMI logins (password guessing?)"; flow:to_client,established; http.stat_code; content:"401"; threshold:type both, track by_dst, count 5, seconds 120; classtype:attempted-user; priority:2; metadata:mitre_ics T0812, zone L2; sid:9000041; rev:1;)

@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>T-101 Operator HMI</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='hmi.css') }}">
+</head>
+<body>
+<header class="topbar">
+  <div class="title">
+    <span class="site">OT-LAB WATER WORKS</span>
+    <span class="unit">T-101 Raw Water Storage</span>
+  </div>
+  <div class="status">
+    <div class="chip" id="comm-chip"><span class="dot"></span><span id="comm-text">PLC …</span></div>
+    <div class="chip" id="state-chip">STATE <b id="plant-state">…</b></div>
+    <div class="clock" id="clock">--:--:--</div>
+    <div class="user" id="user-box">
+      <span id="user-text">Viewer (read-only)</span>
+      <button class="btn small" id="login-toggle">Log in</button>
+      <button class="btn small hidden" id="logout-btn">Log out</button>
+    </div>
+  </div>
+</header>
+
+<form class="login-panel hidden" id="login-panel" autocomplete="off">
+  <label>User <input id="login-user" type="text" required></label>
+  <label>Password <input id="login-pass" type="password" required></label>
+  <button class="btn" type="submit">Log in</button>
+  <span class="login-error" id="login-error"></span>
+</form>
+
+<div class="alarm-banner" id="alarm-banner">No active alarms</div>
+
+<main class="layout">
+  <section class="panel graphic">
+    <h2>Process overview <span class="muted">PLC {{ plc }}</span></h2>
+    <svg viewBox="0 0 820 440" id="pid" role="img" aria-label="Process graphic of tank T-101">
+      <defs>
+        <marker id="arrow" markerUnits="userSpaceOnUse" markerWidth="16" markerHeight="16" refX="4" refY="8" orient="auto">
+          <path d="M0,1 L14,8 L0,15 Z" class="arrowhead"/>
+        </marker>
+      </defs>
+
+      <!-- inlet: source -> P-101 -> riser -> tank top -->
+      <text x="20" y="366" class="label">Raw water source</text>
+      <path d="M 20 380 H 174" class="pipe"/>
+      <path d="M 226 380 H 300 V 30 H 420 V 60" class="pipe"/>
+      <g id="pump" class="pump stopped">
+        <circle cx="200" cy="380" r="26"/>
+        <path d="M 189 366 L 216 380 L 189 394 Z" class="pump-arrow"/>
+      </g>
+      <text x="200" y="425" class="tag" text-anchor="middle">P-101</text>
+      <text x="200" y="438" class="sub" text-anchor="middle" id="pump-text">STOPPED</text>
+
+      <!-- FT-101 on the riser -->
+      <line x1="286" y1="230" x2="300" y2="230" class="impulse"/>
+      <g class="instrument"><circle cx="268" cy="230" r="18"/><text x="268" y="227" text-anchor="middle">FT</text><text x="268" y="239" text-anchor="middle">101</text></g>
+      <g class="valuebox"><rect x="212" y="254" width="82" height="26" rx="3"/><text x="253" y="272" text-anchor="middle" id="ft101">— L/min</text></g>
+
+      <!-- SIS: hard-wired LSHH -> pump trip, independent of the PLC -->
+      <g id="sis-box" class="sis ok">
+        <rect x="130" y="70" width="140" height="48" rx="4"/>
+        <text x="200" y="90" text-anchor="middle" class="tag">SIS  LSHH → P-101</text>
+        <text x="200" y="109" text-anchor="middle" id="sis-text">HEALTHY</text>
+      </g>
+      <path d="M 376 77 H 340 V 94 H 270" class="sis-link"/>
+      <path d="M 200 118 V 354" class="sis-link"/>
+
+      <!-- tank T-101 -->
+      <text x="510" y="22" class="tag" text-anchor="middle">T-101</text>
+      <text x="510" y="38" class="sub" text-anchor="middle">Raw water tank · 2000 L</text>
+      <rect x="400" y="60" width="200" height="300" rx="6" class="tank"/>
+      <clipPath id="tank-clip"><rect x="402" y="62" width="196" height="296" rx="5"/></clipPath>
+      <rect id="tank-fill" x="402" y="358" width="196" height="0" class="liquid" clip-path="url(#tank-clip)"/>
+      <g id="sp-markers">
+        <line id="m-stop" x1="402" x2="450" class="sp-line"/><text id="m-stop-t" x="454" class="sp-text">stop</text>
+        <line id="m-start" x1="402" x2="450" class="sp-line"/><text id="m-start-t" x="454" class="sp-text">start</text>
+        <line id="m-hi" x1="600" x2="614" class="lim-line"/><text id="m-hi-t" x="617" class="lim-text">H</text>
+        <line id="m-lo" x1="600" x2="614" class="lim-line"/><text id="m-lo-t" x="617" class="lim-text">L</text>
+      </g>
+      <text x="520" y="222" text-anchor="middle" class="big-value" id="level-text">—</text>
+
+      <!-- level switches -->
+      <circle cx="386" cy="77" r="9" class="switch" id="lshh"/><text x="380" y="60" class="tag small" text-anchor="end">LSHH-101</text>
+      <circle cx="386" cy="345" r="9" class="switch" id="lsll"/><text x="374" y="349" class="tag small" text-anchor="end">LSLL-101</text>
+
+      <!-- LT-101 -->
+      <line x1="600" y1="200" x2="658" y2="200" class="impulse"/>
+      <g class="instrument"><circle cx="678" cy="200" r="20"/><text x="678" y="197" text-anchor="middle">LT</text><text x="678" y="209" text-anchor="middle">101</text></g>
+      <g class="valuebox"><rect x="704" y="187" width="84" height="26" rx="3"/><text x="746" y="205" text-anchor="middle" id="lt101">— %</text></g>
+
+      <!-- outlet: tank -> XV-102 -> town -->
+      <path d="M 600 340 H 676" class="pipe"/>
+      <g id="valve" class="valve closed">
+        <path d="M 676 324 L 700 340 L 676 356 Z"/>
+        <path d="M 724 324 L 700 340 L 724 356 Z"/>
+        <path d="M 700 340 V 318 M 690 318 H 710" class="stem"/>
+      </g>
+      <text x="700" y="384" class="tag" text-anchor="middle">XV-102</text>
+      <text x="700" y="398" class="sub" text-anchor="middle" id="valve-text">CLOSED</text>
+      <path d="M 724 340 H 796" class="pipe" marker-end="url(#arrow)"/>
+      <text x="812" y="314" class="label" text-anchor="end">To town</text>
+      <text x="742" y="398" class="sub">FT-102</text>
+      <g class="valuebox"><rect x="736" y="404" width="84" height="26" rx="3"/><text x="778" y="422" text-anchor="middle" id="ft102">— L/min</text></g>
+    </svg>
+  </section>
+
+  <aside class="side">
+    <section class="panel">
+      <h2>Plant control</h2>
+      <p class="hint" id="control-hint">Log in as operator to control the plant.</p>
+      <div class="row"><span class="row-label">Plant</span>
+        <button class="btn cmd" data-action="start" id="b-start">START</button>
+        <button class="btn cmd" data-action="stop" id="b-stop">STOP</button></div>
+      <div class="row"><span class="row-label">Mode</span>
+        <button class="btn cmd" data-action="auto" id="b-auto">AUTO</button>
+        <button class="btn cmd" data-action="manual" id="b-manual">MANUAL</button></div>
+      <div class="row"><span class="row-label">P-101</span>
+        <button class="btn cmd man" data-action="pump_on" id="b-pump-on">START</button>
+        <button class="btn cmd man" data-action="pump_off" id="b-pump-off">STOP</button></div>
+      <div class="row"><span class="row-label">XV-102</span>
+        <button class="btn cmd man" data-action="valve_open" id="b-valve-open">OPEN</button>
+        <button class="btn cmd man" data-action="valve_close" id="b-valve-close">CLOSE</button></div>
+      <div class="row"><button class="btn cmd wide" data-action="ack" id="b-ack">ACKNOWLEDGE ALARMS</button></div>
+      <p class="sis-hint hidden" id="sis-hint">Safety trip active. The SIS can only be reset locally in the field:
+        <code>./labctl.sh sis-reset</code> (level must be below 90 %).</p>
+    </section>
+
+    <section class="panel">
+      <h2>Setpoints</h2>
+      <table class="sp-table" id="sp-table"><tbody></tbody></table>
+      <p class="feedback" id="sp-feedback"></p>
+    </section>
+
+    <section class="panel">
+      <h2>Controller diagnostics</h2>
+      <dl class="diag">
+        <dt>Heartbeat</dt><dd id="d-hb">—</dd>
+        <dt>Scan time</dt><dd id="d-scan">—</dd>
+        <dt>PLC uptime</dt><dd id="d-uptime">—</dd>
+        <dt>Program CRC32</dt><dd id="d-crc">—</dd>
+        <dt>P-101 starts</dt><dd id="d-starts">—</dd>
+        <dt>P-101 run time</dt><dd id="d-runtime">—</dd>
+      </dl>
+    </section>
+  </aside>
+
+  <section class="panel trend-panel">
+    <h2>Trend · last 10 minutes</h2>
+    <canvas id="trend" height="220"></canvas>
+  </section>
+
+  <section class="panel">
+    <h2>Active alarms</h2>
+    <table class="list" id="alarm-table"><thead><tr><th>Pri</th><th>Alarm</th><th>Description</th></tr></thead><tbody></tbody></table>
+  </section>
+
+  <section class="panel">
+    <h2>Operator journal</h2>
+    <table class="list" id="journal"><thead><tr><th>Time</th><th>User</th><th>Action</th><th>Result</th></tr></thead><tbody></tbody></table>
+  </section>
+</main>
+<script src="{{ url_for('static', filename='hmi.js') }}"></script>
+</body>
+</html>

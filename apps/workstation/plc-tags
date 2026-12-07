@@ -1,0 +1,75 @@
+#!/opt/venv/bin/python3
+"""plc-tags - engineering view of the PLC: read every tag by name.
+
+    plc-tags                 read once from the PLC (10.10.1.10:502)
+    plc-tags --watch         refresh every second (Ctrl+C to stop)
+    plc-tags --raw           also show table/address of every tag
+    plc-tags --host 10.10.1.20 --fio   read the remote I/O module instead
+"""
+import argparse
+import signal
+import sys
+import time
+
+sys.path.insert(0, "/opt/otlab")
+from otlab import tags as T                      # noqa: E402
+from otlab.modbus import ModbusClient, ModbusException  # noqa: E402
+
+
+def show_plc(client, raw):
+    values = T.read_plc_snapshot(client)
+    group = None
+    for tag in T.PLC_TAGS:
+        if tag.group != group:
+            group = tag.group
+            print(f"\n  [{group}]")
+        where = f"{tag.table.value}[{tag.address}]" if raw else ""
+        value = values[tag.name]
+        if tag.kind == "float":
+            value = f"{value:.2f} {tag.unit}"
+        elif tag.unit:
+            value = f"{value} {tag.unit}"
+        print(f"    {tag.name:<14} {str(value):<16} {where:<24} {tag.description}")
+    print(f"\n  program CRC32 {values['ProgramCrc']}   state {values['PlantStateText']}   "
+          f"alarms {', '.join(values['Alarms']) or 'none'}")
+
+
+def show_fio(client):
+    di = client.read_discrete_inputs(0, 6)
+    co = client.read_coils(0, 2)
+    ir = client.read_input_registers(0, 3)
+    names = ["LSHH", "LSLL", "PumpRunning", "ValveOpen", "SisTrip", "IoWatchdog"]
+    print("  discrete inputs:", ", ".join(f"{n}={int(v)}" for n, v in zip(names, di)))
+    print("  coils (outputs): PumpRun=%d ValveOpen=%d" % tuple(int(v) for v in co))
+    print(f"  input registers: level={ir[0] / 100:.2f} %  inflow={ir[1] / 10:.1f} L/min  outflow={ir[2] / 10:.1f} L/min")
+
+
+signal.signal(signal.SIGPIPE, signal.SIG_DFL)   # quiet when piped into head/less
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--host", default="10.10.1.10")
+    ap.add_argument("--port", type=int, default=502)
+    ap.add_argument("--watch", action="store_true")
+    ap.add_argument("--raw", action="store_true")
+    ap.add_argument("--fio", action="store_true", help="the target is the remote I/O module")
+    args = ap.parse_args()
+    client = ModbusClient(args.host, args.port, timeout=3)
+    try:
+        while True:
+            if args.watch:
+                print("\033[2J\033[H", end="")
+            print(f"{time.strftime('%H:%M:%S')}  {args.host}:{args.port}")
+            show_fio(client) if args.fio else show_plc(client, args.raw)
+            if not args.watch:
+                break
+            time.sleep(1)
+    except (ConnectionError, ModbusException) as exc:
+        sys.exit(f"error: {exc}")
+    except KeyboardInterrupt:
+        pass
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,11 @@
+# Your own detection rules go here (use sids 9100000 and up).
+# Check them, then load them without restarting the sensor:
+#     ./labctl.sh ids-test
+#     ./labctl.sh ids-reload
+#
+# Modbus addresses: Suricata 7 counts registers from 1 ("address" = the address
+# on the wire + 1). PumpStop is holding register 1025 on the wire, so it is
+# "address 1026" in a rule. See docs/EXERCISES.md, module 5.
+#
+# Example - alert when anyone changes the pump-stop setpoint (remove the "#" to enable):
+# alert modbus any any -> $PLC any (msg:"LOCAL PumpStop setpoint written"; flow:to_server,established; modbus: access write holding, address 1026; classtype:protocol-command-decode; priority:3; sid:9100001; rev:1;)

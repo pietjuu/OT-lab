@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>OT-Lab SOC</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='soc.css') }}">
+  <script src="{{ url_for('static', filename='soc.js') }}" defer></script>
+</head>
+<body>
+<header>
+  <div class="brand">OT-Lab <span>SOC</span></div>
+  <div class="feeds">
+    <span class="pill" id="feed-ids">IDS: …</span>
+    <span class="pill" id="feed-fw">Firewall log: …</span>
+    <span class="pill" id="feed-baseline">Baseline: …</span>
+  </div>
+  <div class="clock" id="clock">--:--:--</div>
+</header>
+
+<section class="kpis">
+  <div class="kpi" data-tab="alerts"><div class="kpi-value" id="kpi-alerts">–</div><div class="kpi-label">alerts (last hour)</div><div class="kpi-sub" id="kpi-alerts-sev"></div></div>
+  <div class="kpi" data-tab="alerts"><div class="kpi-value" id="kpi-unacked">–</div><div class="kpi-label">alert groups to review</div></div>
+  <div class="kpi" data-tab="assets"><div class="kpi-value" id="kpi-unknown">–</div><div class="kpi-label">unknown devices</div></div>
+  <div class="kpi" data-tab="firewall"><div class="kpi-value" id="kpi-drops">–</div><div class="kpi-label">firewall drops (last hour)</div></div>
+  <div class="kpi" data-tab="baseline"><div class="kpi-value" id="kpi-deviations">–</div><div class="kpi-label">baseline deviations</div></div>
+  <div class="kpi" data-tab="baseline"><div class="kpi-value" id="kpi-silent">–</div><div class="kpi-label">expected traffic gone silent</div></div>
+</section>
+
+<nav class="tabs">
+  <button data-tab="alerts" class="active">Alerts</button>
+  <button data-tab="assets">Assets</button>
+  <button data-tab="comms">Communications</button>
+  <button data-tab="modbus">Modbus</button>
+  <button data-tab="firewall">Firewall</button>
+  <button data-tab="baseline">Baseline</button>
+  <button data-tab="sensor">Sensor</button>
+</nav>
+
+<main>
+  <section class="panel" id="tab-alerts">
+    <div class="panel-head">
+      <p class="help">IDS alerts grouped by rule and by client → server. A packet that crosses the zone firewall is
+        captured on two bridges; both copies count as one alert ("seen on"). Click a row for the raw EVE record.</p>
+      <button id="ack-all" class="btn">Mark all reviewed</button>
+    </div>
+    <table class="grid" id="alerts-table">
+      <thead><tr><th>Sev</th><th>Last seen</th><th>Signature</th><th>Client</th><th>Server</th><th>Count</th><th>ATT&amp;CK for ICS</th><th>Seen on</th><th></th></tr></thead>
+      <tbody></tbody>
+    </table>
+    <h3>Alert timeline</h3>
+    <table class="grid compact" id="recent-table">
+      <thead><tr><th>Time</th><th>Sev</th><th>Signature</th><th>Source</th><th>Destination</th><th>Seen on</th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </section>
+
+  <section class="panel hidden" id="tab-assets">
+    <p class="help">Every device the sensors have seen, compared with the as-designed asset register
+      (<code>config/assets.json</code>). An <b>UNKNOWN</b> device is not in the register; a MAC address in
+      <span class="warn-text">orange</span> differs from the registered one.</p>
+    <table class="grid" id="assets-table">
+      <thead><tr><th>Status</th><th>IP</th><th>Name</th><th>Zone</th><th>Type</th><th>MAC</th><th>Services seen</th><th>Peers</th><th>Last seen</th><th>Alerts</th><th>Baseline</th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </section>
+
+  <section class="panel hidden" id="tab-comms">
+    <p class="help">Who talks to whom, on which port. Rows that cross a zone boundary should match a firewall
+      conduit (<code>firewall/policy.sh</code>). Grey rows are your own browser reaching a published port.</p>
+    <table class="grid" id="comms-table">
+      <thead><tr><th>Zones</th><th>Client</th><th>Server</th><th>Service</th><th>Events</th><th>First seen</th><th>Last seen</th><th>Baseline</th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </section>
+
+  <section class="panel hidden" id="tab-modbus">
+    <p class="help">Modbus function codes per client → server (counted once, on the server's bridge). Writes are
+      highlighted. Modbus has no authentication: this view is often the only way to see who changes the process.</p>
+    <div id="modbus-matrix"></div>
+    <h3>Writes and exceptions <span class="muted">(identical cyclic writes are counted, not repeated)</span></h3>
+    <table class="grid compact" id="writes-table">
+      <thead><tr><th>Last</th><th>Client</th><th>Server</th><th>Function</th><th>Address</th><th>Qty / value</th><th>Result</th><th>Count</th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </section>
+
+  <section class="panel hidden" id="tab-firewall">
+    <p class="help">Packets the zone firewall dropped (default deny). Each line is traffic that a conduit did
+      not allow: a misconfiguration, or someone crossing a zone boundary they should not.</p>
+    <table class="grid" id="fw-table">
+      <thead><tr><th>Rule</th><th>Source</th><th>Destination</th><th>Service</th><th>Count</th><th>First seen</th><th>Last seen</th></tr></thead>
+      <tbody></tbody>
+    </table>
+    <h3>Latest drops</h3>
+    <table class="grid compact" id="fw-recent-table">
+      <thead><tr><th>Time</th><th>Rule</th><th>Source</th><th>Destination</th><th>Service</th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </section>
+
+  <section class="panel hidden" id="tab-baseline">
+    <div class="panel-head">
+      <p class="help">OT traffic is repetitive, which makes "never seen before" a strong signal. Run the plant
+        normally for a while, then <b>learn</b> the baseline. Afterwards every new device, new communication or
+        new Modbus function is listed here, and so is every expected communication that stopped.</p>
+      <div class="buttons">
+        <button id="baseline-learn" class="btn primary">Learn baseline now</button>
+        <button id="baseline-clear" class="btn">Clear baseline</button>
+      </div>
+    </div>
+    <div id="baseline-status" class="status-line"></div>
+    <h3>Deviations</h3>
+    <table class="grid" id="dev-table">
+      <thead><tr><th>First seen</th><th>Type</th><th>What happened</th><th></th></tr></thead>
+      <tbody></tbody>
+    </table>
+    <h3>Expected communications not seen for 5 minutes</h3>
+    <table class="grid compact" id="silent-table">
+      <thead><tr><th>Client</th><th>Server</th><th>Service</th><th>Last seen</th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </section>
+
+  <section class="panel hidden" id="tab-sensor">
+    <p class="help">Health of the monitoring itself. An IDS that silently stops, drops packets or failed to load
+      its rules is a blind spot: check this first when the alert view is suspiciously quiet.</p>
+    <table class="grid kv" id="sensor-table"><tbody></tbody></table>
+  </section>
+</main>
+<footer>Passive monitoring only: this dashboard reads the IDS and firewall logs and never talks to the plant.</footer>
+</body>
+</html>

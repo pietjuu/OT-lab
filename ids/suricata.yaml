@@ -1,0 +1,154 @@
+%YAML 1.1
+---
+# OT-Lab Suricata 7 configuration - deliberately short.
+# The sensor sniffs the four zone bridges like a SPAN port on each OT switch.
+# Tuned for a Raspberry Pi 4 (4 GB): small memcaps, one thread per interface.
+
+vars:
+  address-groups:
+    HOME_NET: "[10.10.0.0/16]"
+    EXTERNAL_NET: "!$HOME_NET"
+    CONTROL_NET: "10.10.1.0/24"        # Level 1 - PLC + remote I/O
+    SUPERVISORY_NET: "10.10.2.0/24"    # Level 2 - HMI, EWS, OPC UA gateway
+    OPERATIONS_NET: "10.10.3.0/24"     # Level 3 - historian
+    ENTERPRISE_NET: "10.10.4.0/24"     # Level 4 - corporate IT
+    PLC: "10.10.1.10"
+    FIELD_IO: "10.10.1.20"
+    HMI: "10.10.2.10"
+    EWS: "10.10.2.20"
+    OPCUA_GW: "10.10.2.30"
+    HISTORIAN: "10.10.3.10"
+    # Allowlists used by the rules - keep them in sync with the firewall policy
+    MODBUS_CLIENTS: "[10.10.2.10,10.10.2.20,10.10.2.30]"   # may talk Modbus to the PLC
+    MODBUS_WRITERS: "[10.10.2.10,10.10.2.20]"              # may WRITE to the PLC
+  port-groups:
+    HTTP_PORTS: "[80,8080,8081]"
+    MODBUS_PORTS: "502"
+    OPCUA_PORTS: "4840"
+
+default-rule-path: /etc/suricata/otlab-rules
+rule-files:
+  - ot-lab.rules
+  - local.rules
+  - /etc/suricata/rules/modbus-events.rules
+classification-file: /etc/suricata/classification.config
+reference-config-file: /etc/suricata/reference.config
+# Suppressions and rate limits (rule tuning). See the comments in the file.
+threshold-file: /etc/suricata/otlab-rules/threshold.config
+
+default-log-dir: /var/log/suricata/
+
+outputs:
+  - eve-log:
+      enabled: yes
+      filetype: regular
+      filename: eve.json
+      community-id: true          # same ID for a flow seen on several bridges
+      ethernet: yes               # MAC addresses for the asset inventory
+      types:
+        - alert:
+            tagged-packets: no
+        # anomaly records are off: on a Pi they mostly repeat what the
+        # Modbus/protocol event rules already alert on. Turn on to explore.
+        - anomaly:
+            enabled: no
+        - modbus                  # every Modbus request/response
+        - flow
+        - http:
+            extended: yes
+        - stats:
+            totals: yes
+            threads: no
+
+# sensor health counters (packets, drops, memory) every minute
+stats:
+  enabled: yes
+  interval: 60
+
+logging:
+  default-log-level: notice
+  outputs:
+    - console:
+        enabled: yes
+
+af-packet:
+  - interface: br-otl1
+    cluster-id: 91
+    cluster-type: cluster_flow
+    threads: 1
+    defrag: yes
+    checksum-checks: no
+  - interface: br-otl2
+    cluster-id: 92
+    cluster-type: cluster_flow
+    threads: 1
+    defrag: yes
+    checksum-checks: no
+  - interface: br-otl3
+    cluster-id: 93
+    cluster-type: cluster_flow
+    threads: 1
+    defrag: yes
+    checksum-checks: no
+  - interface: br-otl4
+    cluster-id: 94
+    cluster-type: cluster_flow
+    threads: 1
+    defrag: yes
+    checksum-checks: no
+
+app-layer:
+  protocols:
+    modbus:
+      enabled: yes
+      detection-ports:
+        dp: 502
+      stream-depth: 0
+    http:
+      enabled: yes
+    tls:
+      enabled: yes
+      detection-ports:
+        dp: 443
+    dns:
+      tcp:
+        enabled: yes
+        detection-ports:
+          dp: 53
+      udp:
+        enabled: yes
+        detection-ports:
+          dp: 53
+
+# Traffic between containers carries offloaded (not yet computed) checksums:
+# do not let the stream engine drop those packets.
+stream:
+  memcap: 64mb
+  checksum-validation: no
+  # Modbus connections stay open for days. Without this, a sensor that
+  # (re)starts while they are open never inspects them.
+  midstream: true
+  reassembly:
+    memcap: 128mb
+    depth: 1mb
+
+livedev:
+  use-for-tracking: true          # a flow seen on two bridges = two flows
+
+flow:
+  memcap: 32mb
+  hash-size: 16384
+  prealloc: 2000
+defrag:
+  memcap: 16mb
+host:
+  memcap: 16mb
+
+detect:
+  profile: low
+  sgh-mpm-context: auto
+
+max-pending-packets: 256
+runmode: workers
+unix-command:
+  enabled: auto

@@ -1,0 +1,17 @@
+
+  ┌──────────────────────────────────────────────────────────────────────┐
+  │  OT-LAB workstation                                                  │
+  │                                                                      │
+  │  plc-tags [--watch] [--raw]       read the PLC by tag name           │
+  │  plc-tags --host 10.10.1.20 --fio read the remote I/O module         │
+  │  mbpoll -m tcp -a 1 -r 1 -c 12 -t 4 10.10.1.10                       │
+  │                                   raw Modbus read (holding regs)     │
+  │  tcpdump -ni eth0 -w /captures/x.pcap   capture to ./captures        │
+  │  tshark -ni eth0 -Y modbus        decode Modbus live                 │
+  │  lab-change-scenario              change-detection exercise          │
+  │  ip route                         see the route via the firewall     │
+  │                                                                      │
+  │  Zones: L1 10.10.1.0/24  L2 10.10.2.0/24  L3 10.10.3.0/24            │
+  │         L4 10.10.4.0/24   (firewall .254 in every zone)              │
+  └──────────────────────────────────────────────────────────────────────┘
+

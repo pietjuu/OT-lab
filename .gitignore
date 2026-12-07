@@ -1,0 +1,9 @@
+# your settings and passwords (created from .env.example by ./labctl.sh)
+.env
+.env.local
+# packet captures you record with ./labctl.sh capture
+captures/*
+!captures/.gitkeep
+# local scratch
+__pycache__/
+*.pyc

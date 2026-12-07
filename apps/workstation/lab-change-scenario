@@ -1,0 +1,69 @@
+#!/opt/venv/bin/python3
+"""lab-change-scenario - practice change detection.
+
+Some time in the next 1-4 minutes this script makes ONE legitimate-looking
+engineering change to the PLC (a setpoint) from this workstation, without
+telling you which one. Your job: find out what changed, when, and from where,
+using only the SOC dashboard (http://<pi>:8082) and the historian
+(http://<pi>:8081). Then compare with the answer:
+
+    lab-change-scenario            start a new round (runs in the background)
+    lab-change-scenario --reveal   show what was changed
+"""
+import json
+import os
+import random
+import sys
+import time
+
+sys.path.insert(0, "/opt/otlab")
+from otlab import tags as T                      # noqa: E402
+from otlab.modbus import ModbusClient            # noqa: E402
+
+ANSWER = "/root/.scenario-answer.json"
+
+
+def reveal():
+    if not os.path.exists(ANSWER):
+        sys.exit("No scenario has run yet (or it is still waiting). Try again in a minute.")
+    with open(ANSWER) as fh:
+        a = json.load(fh)
+    print(f"At {a['time']} this EWS (10.10.2.20) wrote holding register {a['register']} ({a['name']}) "
+          f"with function code {a['function']}: {a['old']:.2f} % -> {a['new']:.2f} %")
+
+
+def run():
+    if os.path.exists(ANSWER):
+        os.remove(ANSWER)
+    pid = os.fork()
+    if pid:
+        print("Scenario armed: one setpoint will change in the next 1-4 minutes.")
+        print("Investigate with the SOC dashboard and the historian, then run: lab-change-scenario --reveal")
+        return
+    os.setsid()
+    time.sleep(random.randint(60, 240))
+    client = ModbusClient("10.10.1.10", 502)
+    choices = {
+        T.HR_SP_PUMP_STOP: (70.0, 88.0),
+        T.HR_SP_PUMP_START: (20.0, 40.0),
+        T.HR_SP_ALARM_HI: (85.0, 93.0),
+        T.HR_SP_VALVE_MIN: (8.0, 20.0),
+    }
+    reg = random.choice(list(choices))
+    lo, hi = choices[reg]
+    old = client.read_holding_registers(reg, 1)[0] / 100
+    new = round(random.uniform(lo, hi) * 2) / 2
+    if abs(new - old) < 1:
+        new = lo if old > (lo + hi) / 2 else hi
+    use_fc16 = random.random() < 0.5
+    if use_fc16:
+        client.write_registers(reg, [int(new * 100)])
+    else:
+        client.write_register(reg, int(new * 100))
+    with open(ANSWER, "w") as fh:
+        json.dump({"time": time.strftime("%Y-%m-%d %H:%M:%S"), "register": reg, "name": T.SETPOINTS[reg][0],
+                   "function": 16 if use_fc16 else 6, "old": old, "new": new}, fh)
+
+
+if __name__ == "__main__":
+    reveal() if "--reveal" in sys.argv else run()

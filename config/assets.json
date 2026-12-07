@@ -1,0 +1,16 @@
+{
+  "_comment": "As-designed asset register. The SOC dashboard flags every IP it sees that is NOT listed here, and every MAC address that differs from the one recorded here.",
+  "assets": [
+    {"ip": "10.10.1.10", "name": "PLC-01", "zone": "L1 control", "type": "PLC (soft PLC / OpenPLC)", "protocols": "Modbus/TCP server 502", "mac": "02:42:0a:0a:01:0a"},
+    {"ip": "10.10.1.20", "name": "RIO-01", "zone": "L1 control", "type": "Remote I/O module", "protocols": "Modbus/TCP server 502", "mac": "02:42:0a:0a:01:14"},
+    {"ip": "10.10.1.254", "name": "FW-01 (L1 leg)", "zone": "L1 control", "type": "Zone firewall", "protocols": "routing", "mac": "02:42:0a:0a:01:fe"},
+    {"ip": "10.10.2.10", "name": "HMI-01", "zone": "L2 supervisory", "type": "Operator HMI", "protocols": "Modbus client, HTTP 8080", "mac": "02:42:0a:0a:02:0a"},
+    {"ip": "10.10.2.20", "name": "EWS-01", "zone": "L2 supervisory", "type": "Engineering workstation", "protocols": "Modbus client", "mac": "02:42:0a:0a:02:14"},
+    {"ip": "10.10.2.30", "name": "OPCUA-GW-01", "zone": "L2 supervisory", "type": "OPC UA gateway", "protocols": "Modbus client, OPC UA server 4840", "mac": "02:42:0a:0a:02:1e"},
+    {"ip": "10.10.2.254", "name": "FW-01 (L2 leg)", "zone": "L2 supervisory", "type": "Zone firewall", "protocols": "routing", "mac": "02:42:0a:0a:02:fe"},
+    {"ip": "10.10.3.10", "name": "HIST-01", "zone": "L3 operations", "type": "Historian", "protocols": "OPC UA client, HTTP 8081", "mac": "02:42:0a:0a:03:0a"},
+    {"ip": "10.10.3.254", "name": "FW-01 (L3 leg)", "zone": "L3 operations", "type": "Zone firewall", "protocols": "routing", "mac": "02:42:0a:0a:03:fe"},
+    {"ip": "10.10.4.10", "name": "CORP-PC-01", "zone": "L4 enterprise", "type": "Office PC", "protocols": "HTTP client", "mac": "02:42:0a:0a:04:0a"},
+    {"ip": "10.10.4.254", "name": "FW-01 (L4 leg)", "zone": "L4 enterprise", "type": "Zone firewall", "protocols": "routing", "mac": "02:42:0a:0a:04:fe"}
+  ]
+}

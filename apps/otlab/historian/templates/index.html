@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Plant Historian · T-101</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='hist.css') }}">
+</head>
+<body>
+<header>
+  <div>
+    <div class="brand">OT-LAB · Plant Historian</div>
+    <div class="sub">Level 3 · Site operations · data source: OPC UA gateway</div>
+  </div>
+  <div class="chips">
+    <span class="chip" id="conn-chip">OPC UA …</span>
+    <span class="chip" id="sec-chip">Security …</span>
+  </div>
+</header>
+
+<main>
+  <section class="tiles" id="tiles">
+    <div class="tile"><div class="k">Tank level</div><div class="v" id="t-level">—</div></div>
+    <div class="tile"><div class="k">Inflow FT-101</div><div class="v" id="t-in">—</div></div>
+    <div class="tile"><div class="k">Outflow FT-102</div><div class="v" id="t-out">—</div></div>
+    <div class="tile"><div class="k">Pump P-101</div><div class="v" id="t-pump">—</div></div>
+    <div class="tile"><div class="k">Valve XV-102</div><div class="v" id="t-valve">—</div></div>
+    <div class="tile"><div class="k">Plant state</div><div class="v small" id="t-state">—</div></div>
+    <div class="tile"><div class="k">PLC program CRC32</div><div class="v small mono" id="t-crc">—</div></div>
+    <div class="tile"><div class="k">Samples stored</div><div class="v small" id="t-count">—</div></div>
+  </section>
+
+  <section class="card">
+    <div class="card-head">
+      <h2>Trend</h2>
+      <div class="ranges" id="ranges">
+        <button data-min="15">15 min</button><button data-min="60" class="on">1 h</button>
+        <button data-min="360">6 h</button><button data-min="1440">24 h</button>
+      </div>
+    </div>
+    <canvas id="trend" height="260"></canvas>
+  </section>
+
+  <section class="card">
+    <div class="card-head">
+      <h2>Event journal</h2>
+      <div class="ranges" id="cats">
+        <button data-cat="" class="on">all</button><button data-cat="security">security</button>
+        <button data-cat="operator">operator</button><button data-cat="alarm">alarm</button>
+        <button data-cat="process">process</button><button data-cat="comms">comms</button>
+      </div>
+    </div>
+    <table class="events"><thead><tr><th>Time</th><th>Category</th><th>Event</th></tr></thead><tbody id="events"></tbody></table>
+  </section>
+
+  <section class="card export">
+    <h2>Export</h2>
+    <p>Download samples as CSV: <a href="/export.csv?hours=1">last hour</a> · <a href="/export.csv?hours=24">last 24 hours</a></p>
+  </section>
+</main>
+<script src="{{ url_for('static', filename='hist.js') }}"></script>
+</body>
+</html>

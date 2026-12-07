@@ -1,0 +1,323 @@
+# =============================================================================
+# OT-Lab: a Purdue-model OT security lab for a Raspberry Pi (or any Docker host)
+#
+#   L4 enterprise   10.10.4.0/24   corp-ws
+#   L3 operations   10.10.3.0/24   historian                     ─┐
+#   L2 supervisory  10.10.2.0/24   hmi, ews, opcua-gw             ├─ zone firewall (.254 in every zone)
+#   L1 control      10.10.1.0/24   plc, field-io (+ the process)  ─┘
+#   mgmt            10.10.9.0/24   soc dashboard   (ids sniffs every zone bridge)
+#
+# Start/stop with ./labctl.sh (see README.md). Settings live in .env
+# =============================================================================
+name: otlab
+
+x-logging: &logging
+  driver: json-file
+  options: { max-size: "5m", max-file: "2" }
+
+x-app: &app
+  image: otlab/app:latest
+  build:
+    context: .
+    dockerfile: apps/Dockerfile
+    target: app
+  restart: unless-stopped
+  init: true
+  cap_add: [NET_ADMIN]          # only used by the entrypoint to add the zone route
+  read_only: true
+  tmpfs: [/tmp]
+  logging: *logging
+
+x-workstation: &workstation
+  image: otlab/workstation:latest
+  build:
+    context: .
+    dockerfile: apps/Dockerfile
+    target: workstation
+  restart: unless-stopped
+  init: true
+  cap_add: [NET_ADMIN, NET_RAW]
+  logging: *logging
+
+services:
+  # ---------------------------------------------------------------- Level 1
+  field-io:
+    <<: *app
+    container_name: otlab-field-io
+    hostname: field-io
+    command: ["field_io"]
+    environment:
+      LAB_GATEWAY: 10.10.1.254
+      LAB_NO_DEFAULT_ROUTE: "1"
+      SIM_SPEED: ${SIM_SPEED:-1.0}
+      MODBUS_WRITE_ALLOWLIST: ${FIO_WRITE_ALLOWLIST:-}
+    networks:
+      l1_control: { ipv4_address: 10.10.1.20, mac_address: "02:42:0a:0a:01:14" }
+
+  plc:
+    <<: *app
+    profiles: ["softplc"]
+    container_name: otlab-plc
+    hostname: plc
+    command: ["plc"]
+    environment:
+      LAB_GATEWAY: 10.10.1.254
+      LAB_NO_DEFAULT_ROUTE: "1"
+      FIELD_IO_HOST: 10.10.1.20
+      PLC_AUTOSTART: ${PLC_AUTOSTART:-0}
+      PLC_WRITE_ALLOWLIST: ${PLC_WRITE_ALLOWLIST:-}
+      PLC_PROTECT_STATUS: ${PLC_PROTECT_STATUS:-0}
+    volumes:
+      - ./plc/program.py:/etc/otlab/plc/program.py:ro
+    networks:
+      l1_control: { ipv4_address: 10.10.1.10, mac_address: "02:42:0a:0a:01:0a" }
+
+  # ---------------------------------------------------------------- Level 2
+  hmi:
+    <<: *app
+    container_name: otlab-hmi
+    hostname: hmi
+    command: ["hmi.app"]
+    environment:
+      LAB_GATEWAY: 10.10.2.254
+      PLC_HOST: 10.10.1.10
+      HMI_USERS: ${HMI_USERS:-operator:operator:operator,viewer:viewer:viewer}
+      HMI_SECRET_KEY: ${HMI_SECRET_KEY:-}
+    ports: ["${LAB_BIND:-0.0.0.0}:8080:8080"]
+    networks:
+      l2_supervisory: { ipv4_address: 10.10.2.10, mac_address: "02:42:0a:0a:02:0a" }
+
+  ews:
+    <<: *workstation
+    container_name: otlab-ews
+    hostname: ews
+    environment:
+      LAB_GATEWAY: 10.10.2.254
+    volumes:
+      - ./captures:/captures
+    # 8083: OpenPLC web UI, relayed by the EWS (jump host) - openplc profile only
+    ports: ["${LAB_BIND:-0.0.0.0}:8083:8083"]
+    networks:
+      l2_supervisory: { ipv4_address: 10.10.2.20, mac_address: "02:42:0a:0a:02:14" }
+
+  opcua-gw:
+    <<: *app
+    container_name: otlab-opcua-gw
+    hostname: opcua-gw
+    command: ["opcua_gw"]
+    environment:
+      LAB_GATEWAY: 10.10.2.254
+      PLC_HOST: 10.10.1.10
+      OPCUA_SECURITY: ${OPCUA_SECURITY:-none}
+      OPCUA_USERS: ${OPCUA_USERS:-historian:historian}
+      OPCUA_HOSTNAME: opcua-gw
+    volumes:
+      - opcua-pki:/var/lib/otlab
+    networks:
+      l2_supervisory: { ipv4_address: 10.10.2.30, mac_address: "02:42:0a:0a:02:1e" }
+
+  # ---------------------------------------------------------------- Level 3
+  historian:
+    <<: *app
+    container_name: otlab-historian
+    hostname: historian
+    command: ["historian.app"]
+    environment:
+      LAB_GATEWAY: 10.10.3.254
+      OPCUA_URL: opc.tcp://10.10.2.30:4840/otlab/
+      OPCUA_SECURITY: ${OPCUA_SECURITY:-none}
+      OPCUA_USER: ${OPCUA_HISTORIAN_LOGIN:-historian:historian}
+    ports: ["${LAB_BIND:-0.0.0.0}:8081:8081"]
+    volumes:
+      - historian-data:/var/lib/otlab
+    networks:
+      l3_operations: { ipv4_address: 10.10.3.10, mac_address: "02:42:0a:0a:03:0a" }
+
+  # ---------------------------------------------------------------- Level 4
+  corp-ws:
+    <<: *workstation
+    container_name: otlab-corp-ws
+    hostname: corp-ws
+    environment:
+      LAB_GATEWAY: 10.10.4.254
+    networks:
+      l4_enterprise: { ipv4_address: 10.10.4.10, mac_address: "02:42:0a:0a:04:0a" }
+
+  # ---------------------------------------------------------------- zone firewall
+  firewall:
+    build: ./firewall
+    image: otlab/firewall:latest
+    container_name: otlab-firewall
+    hostname: firewall
+    restart: unless-stopped
+    init: true
+    cap_add: [NET_ADMIN, NET_RAW]
+    sysctls:
+      net.ipv4.ip_forward: "1"
+      net.ipv4.conf.all.rp_filter: "1"
+      net.ipv4.conf.default.rp_filter: "1"
+    volumes:
+      - ./firewall/policy.sh:/etc/otlab/firewall/policy.sh:ro
+      - fw-logs:/var/log/fw
+    networks:
+      l1_control: { ipv4_address: 10.10.1.254, mac_address: "02:42:0a:0a:01:fe" }
+      l2_supervisory: { ipv4_address: 10.10.2.254, mac_address: "02:42:0a:0a:02:fe" }
+      l3_operations: { ipv4_address: 10.10.3.254, mac_address: "02:42:0a:0a:03:fe" }
+      l4_enterprise: { ipv4_address: 10.10.4.254, mac_address: "02:42:0a:0a:04:fe" }
+    logging: *logging
+
+  # ---------------------------------------------------------------- monitoring
+  ids:
+    profiles: ["monitoring"]
+    build: ./ids
+    image: otlab/ids:latest
+    container_name: otlab-ids
+    restart: unless-stopped
+    init: true
+    network_mode: host             # sniffs the zone bridges like SPAN ports
+    cap_add: [NET_ADMIN, NET_RAW, SYS_NICE]
+    environment:
+      EVE_MAX_MB: "150"
+    volumes:
+      - ./ids/suricata.yaml:/etc/suricata/otlab.yaml:ro
+      - ./ids/rules:/etc/suricata/otlab-rules:ro
+      - suricata-logs:/var/log/suricata
+      - fw-logs:/fwlog:ro             # firewall drop log, for ./labctl.sh fw-log
+      - ./captures:/captures
+    depends_on: [firewall]
+    logging: *logging
+
+  soc:
+    <<: *app
+    profiles: ["monitoring"]
+    container_name: otlab-soc
+    hostname: soc
+    command: ["soc.app"]
+    cap_add: []
+    ports: ["${LAB_BIND:-0.0.0.0}:8082:8082"]
+    volumes:
+      - suricata-logs:/var/log/suricata:ro
+      - fw-logs:/var/log/fw:ro
+      - soc-data:/var/lib/otlab
+      - ./config/assets.json:/etc/otlab/assets.json:ro
+    networks:
+      mgmt: {}
+
+  # ---------------------------------------------------------------- scenarios
+  contractor-laptop:
+    <<: *app
+    profiles: ["scenarios"]
+    container_name: otlab-contractor-laptop
+    hostname: contractor-laptop
+    command: ["scenarios.datalogger"]
+    restart: "no"
+    environment:
+      LAB_GATEWAY: 10.10.2.254
+      TARGET: 10.10.1.10
+    networks:
+      l2_supervisory: { ipv4_address: 10.10.2.66, mac_address: "02:42:0a:0a:02:42" }
+
+  rogue-device:
+    <<: *app
+    profiles: ["scenarios"]
+    container_name: otlab-rogue-device
+    hostname: rogue-device
+    command: ["scenarios.datalogger"]
+    restart: "no"
+    environment:
+      LAB_GATEWAY: 10.10.1.254
+      LAB_NO_DEFAULT_ROUTE: "1"
+      TARGET: 10.10.1.10
+    networks:
+      l1_control: { ipv4_address: 10.10.1.66, mac_address: "02:42:0a:0a:01:42" }
+
+  # ---------------------------------------------------------------- optional OpenPLC
+  # Replaces the soft PLC with a real IEC 61131-3 runtime (see openplc/README.md).
+  # Set COMPOSE_PROFILES=openplc,monitoring in .env. First build takes ~20-30 min on a Pi.
+  plc-net:
+    <<: *app
+    profiles: ["openplc"]
+    container_name: otlab-plc-net
+    hostname: plc
+    command: ["workstation"]       # only holds the network namespace + zone route
+    read_only: false
+    environment:
+      LAB_GATEWAY: 10.10.1.254
+      LAB_NO_DEFAULT_ROUTE: "1"
+    # No published port: nothing outside the lab reaches Level 1 directly.
+    networks:
+      l1_control: { ipv4_address: 10.10.1.10, mac_address: "02:42:0a:0a:01:0a" }
+
+  # The OpenPLC web UI is reached the way it should be in a plant: through the
+  # engineering workstation (jump host in Level 2) and firewall conduit C3c.
+  # This relay runs inside the EWS's network namespace (same IP 10.10.2.20).
+  ews-webproxy:
+    <<: *workstation
+    profiles: ["openplc"]
+    container_name: otlab-ews-webproxy
+    network_mode: "service:ews"
+    user: "10001:10001"
+    cap_add: []
+    cap_drop: [ALL]
+    read_only: true
+    entrypoint: ["socat", "TCP-LISTEN:8083,fork,reuseaddr", "TCP:10.10.1.10:8080,connect-timeout=5"]
+    depends_on: [ews]
+
+  openplc:
+    profiles: ["openplc"]
+    build:
+      # pinned to a known commit of the OpenPLC v3 runtime (upstream Dockerfile)
+      context: https://github.com/thiagoralves/OpenPLC_v3.git#b5d41356dab4aeadca0dd7ca64ba542f870b595d
+    image: otlab/openplc:latest
+    container_name: otlab-openplc
+    restart: unless-stopped
+    network_mode: "service:plc-net"
+    privileged: false
+    volumes:
+      - openplc-data:/docker_persistent
+    depends_on: [plc-net]
+    logging: *logging
+
+# Zone networks. Traffic between zones is routed by the firewall container, so
+# a packet for the PLC first crosses the L2 bridge. Docker (28+) drops packets
+# that reach a container's address via another bridge when br_netfilter is
+# active; trusted_host_interfaces allows exactly the lab's own bridges.
+networks:
+  l1_control:
+    name: otlab_l1_control
+    driver_opts:
+      com.docker.network.bridge.name: br-otl1
+      com.docker.network.bridge.trusted_host_interfaces: "br-otl2:br-otl3:br-otl4"
+    ipam: { config: [{ subnet: 10.10.1.0/24, gateway: 10.10.1.1 }] }
+  l2_supervisory:
+    name: otlab_l2_supervisory
+    driver_opts:
+      com.docker.network.bridge.name: br-otl2
+      com.docker.network.bridge.trusted_host_interfaces: "br-otl1:br-otl3:br-otl4"
+    ipam: { config: [{ subnet: 10.10.2.0/24, gateway: 10.10.2.1 }] }
+  l3_operations:
+    name: otlab_l3_operations
+    driver_opts:
+      com.docker.network.bridge.name: br-otl3
+      com.docker.network.bridge.trusted_host_interfaces: "br-otl1:br-otl2:br-otl4"
+    ipam: { config: [{ subnet: 10.10.3.0/24, gateway: 10.10.3.1 }] }
+  l4_enterprise:
+    name: otlab_l4_enterprise
+    driver_opts:
+      com.docker.network.bridge.name: br-otl4
+      com.docker.network.bridge.trusted_host_interfaces: "br-otl1:br-otl2:br-otl3"
+    ipam: { config: [{ subnet: 10.10.4.0/24, gateway: 10.10.4.1 }] }
+  mgmt:
+    name: otlab_mgmt
+    driver_opts: { com.docker.network.bridge.name: br-otmgmt }
+    ipam: { config: [{ subnet: 10.10.9.0/24, gateway: 10.10.9.1 }] }
+
+volumes:
+  historian-data:
+  opcua-pki:
+  soc-data:
+  openplc-data:
+  suricata-logs:                   # RAM disk: protects the SD card
+    driver_opts: { type: tmpfs, device: tmpfs, o: "size=192m" }
+  fw-logs:
+    driver_opts: { type: tmpfs, device: tmpfs, o: "size=32m" }
